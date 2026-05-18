@@ -50,7 +50,7 @@ _rate_limit_store = {}
 SECRET_KEY = os.environ.get("SECRET_KEY", secrets.token_hex(32))
 ALGORITHM = "HS256"
 TOKEN_EXPIRE = 24
-UPLOAD_DIR = os.environ.get("UPLOAD_DIR", os.path.join(os.path.dirname(__file__), "uploads"))
+UPLOAD_DIR = os.path.join(os.path.dirname(__file__), "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
 
@@ -62,12 +62,6 @@ os.makedirs(os.path.join(static_dir, "js"), exist_ok=True)
 
 app.mount("/static", StaticFiles(directory=static_dir), name="static")
 templates = Jinja2Templates(directory=templates_dir)
-
-# Mount frontend site directory for serving free-audit and other pages
-site_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)))
-site_css = os.path.join(site_dir, "css")
-if os.path.isdir(site_css):
-    app.mount("/css", StaticFiles(directory=site_css), name="site_css")
 
 @app.on_event("startup")
 def startup():
@@ -102,6 +96,21 @@ def require_role(request: Request, roles: list):
     if user["role"] not in roles:
         raise HTTPException(status_code=403, detail="Access denied")
     return user
+
+# ===== PUBLIC FREE AUDIT PAGE (No Login) =====
+@app.get("/free-audit", response_class=HTMLResponse)
+async def free_audit_page(request: Request):
+    return templates.TemplateResponse("free_audit.html", {"request": request})
+
+@app.get("/audit-results/{audit_id}", response_class=HTMLResponse)
+async def audit_results_page(audit_id: int, request: Request):
+    db = get_db()
+    audit = db.execute("SELECT * FROM seo_audits WHERE id=?", (audit_id,)).fetchone()
+    db.close()
+    if not audit:
+        raise HTTPException(status_code=404, detail="Audit not found")
+    audit_data = json.loads(audit["audit_data"]) if audit["audit_data"] else {}
+    return templates.TemplateResponse("audit_results.html", {"request": request, "audit": audit_data, "audit_record": dict(audit)})
 
 # ===== LOGIN =====
 @app.get("/login", response_class=HTMLResponse)
@@ -153,11 +162,6 @@ def rate_limit(key_prefix: str, max_requests: int = 10, window_seconds: int = 60
 def log_activity(db, user_id, action, details=None, entity_type=None, entity_id=None):
     db.execute("INSERT INTO activity_log (user_id, action, details, entity_type, entity_id) VALUES (?,?,?,?,?)",
                (user_id, action, details, entity_type, entity_id))
-
-# ===== PUBLIC FREE AUDIT PAGE (No Login) =====
-@app.get("/free-audit", response_class=HTMLResponse)
-async def free_audit_page(request: Request):
-    return templates.TemplateResponse("free_audit.html", {"request": request})
 
 # ===== DASHBOARD ROUTER =====
 @app.get("/", response_class=HTMLResponse)
@@ -282,14 +286,27 @@ async def client_portal(request: Request):
         data["invoices"] = [dict(r) for r in db.execute("SELECT * FROM invoices WHERE client_id=? ORDER BY created_at DESC", (client["id"],)).fetchall()]
         data["rankings"] = [dict(r) for r in db.execute("SELECT * FROM keyword_rankings WHERE client_id=? ORDER BY tracked_date DESC LIMIT 50", (client["id"],)).fetchall()]
         data["approvals"] = [dict(r) for r in db.execute("SELECT * FROM approval_requests WHERE client_id=? ORDER BY created_at DESC", (client["id"],)).fetchall()]
+        data["tickets"] = [dict(r) for r in db.execute("""
+            SELECT st.*, a.full_name as assigned_name FROM support_tickets st
+            LEFT JOIN users a ON st.assigned_to=a.id WHERE st.user_id=? ORDER BY st.created_at DESC
+        """, (user["id"],)).fetchall()]
+        data["messages"] = [dict(r) for r in db.execute("""
+            SELECT cm.*, u.full_name as from_name, u2.full_name as to_name
+            FROM client_messages cm LEFT JOIN users u ON cm.from_user_id=u.id LEFT JOIN users u2 ON cm.to_user_id=u2.id
+            WHERE cm.from_user_id=? OR cm.to_user_id=? ORDER BY cm.created_at ASC
+        """, (user["id"], user["id"])).fetchall()]
+        unread_messages = sum(1 for m in data["messages"] if m["to_user_id"] == user["id"] and not m["is_read"])
         total_tasks = len(tasks_all)
         completed = sum(1 for t in tasks_all if t["status"] == "completed")
+        open_tickets = sum(1 for t in data["tickets"] if t["status"] in ("open", "in_progress"))
         data["stats"] = {
             "total_projects": len(projects),
             "total_tasks": total_tasks,
             "completed_tasks": completed,
             "completion_pct": round(completed/total_tasks*100) if total_tasks else 0,
             "pending_approvals": sum(1 for a in data["approvals"] if a["status"] == "pending"),
+            "open_tickets": open_tickets,
+            "unread_messages": unread_messages,
         }
     else:
         data["client"] = None
@@ -299,7 +316,9 @@ async def client_portal(request: Request):
         data["invoices"] = []
         data["rankings"] = []
         data["approvals"] = []
-        data["stats"] = {"total_projects": 0, "total_tasks": 0, "completed_tasks": 0, "completion_pct": 0, "pending_approvals": 0}
+        data["tickets"] = []
+        data["messages"] = []
+        data["stats"] = {"total_projects": 0, "total_tasks": 0, "completed_tasks": 0, "completion_pct": 0, "pending_approvals": 0, "open_tickets": 0, "unread_messages": 0}
     db.close()
     return templates.TemplateResponse("client_portal.html", data)
 
@@ -391,9 +410,13 @@ def _get_admin_data(db):
     total_tasks = db.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
     completed_tasks = db.execute("SELECT COUNT(*) FROM tasks WHERE status='completed'").fetchone()[0]
     
+    recent_audits = [dict(r) for r in db.execute(
+        "SELECT a.*, c.business_name FROM seo_audits a LEFT JOIN clients c ON a.client_id=c.id WHERE a.status='completed' ORDER BY a.completed_at DESC LIMIT 10").fetchall()]
+    
     return {
         "clients": clients, "projects": projects, "workers": workers, "tasks": tasks, "payments": payments,
         "suggestions": suggestions, "chat_requests": chat_requests, "unread_chats": unread_chats,
+        "recent_audits": recent_audits,
         "stats": {
             "total_revenue": total_revenue, "pending_revenue": pending_revenue,
             "active_clients": active_clients, "active_projects": active_projects,
@@ -522,6 +545,54 @@ async def create_client(request: Request):
     db.close()
     return {"id": client_id, "message": "Client created"}
 
+@app.put("/api/clients/{client_id}")
+async def update_client(client_id: int, request: Request):
+    user = require_role(request, ["super_admin", "sales"])
+    data = await request.json()
+    db = get_db()
+    db.execute("""UPDATE clients SET business_name=?, contact_name=?, email=?, phone=?, website=?,
+                  industry=?, location=?, status=?, package=?, monthly_payment=? WHERE id=?""",
+               (data.get("business_name"), data.get("contact_name"), data.get("email"), data.get("phone"),
+                data.get("website"), data.get("industry"), data.get("location"), data.get("status"),
+                data.get("package"), data.get("monthly_payment", 0), client_id))
+    db.commit()
+    db.close()
+    return {"message": "Client updated successfully"}
+
+@app.delete("/api/clients/{client_id}")
+async def delete_client(client_id: int, request: Request):
+    user = require_role(request, ["super_admin"])
+    db = get_db()
+    db.execute("DELETE FROM clients WHERE id=?", (client_id,))
+    db.commit()
+    db.close()
+    return {"message": "Client deleted successfully"}
+
+@app.put("/api/users/{user_id}")
+async def update_user(user_id: int, request: Request):
+    user = require_role(request, ["super_admin"])
+    data = await request.json()
+    db = get_db()
+    db.execute("""UPDATE users SET full_name=?, email=?, role=?, rank=?, salary=? WHERE id=?""",
+               (data.get("full_name"), data.get("email"), data.get("role"), data.get("rank"),
+                data.get("salary", 0), user_id))
+    db.commit()
+    db.close()
+    return {"message": "Worker updated successfully"}
+
+@app.delete("/api/users/{user_id}")
+async def delete_user(user_id: int, request: Request):
+    user = require_role(request, ["super_admin"])
+    db = get_db()
+    target = db.execute("SELECT role FROM users WHERE id=?", (user_id,)).fetchone()
+    if target and target["role"] == "super_admin":
+        db.close()
+        return JSONResponse({"error": "Cannot delete super admin"}, status_code=400)
+    db.execute("DELETE FROM users WHERE id=?", (user_id,))
+    db.commit()
+    db.close()
+    return {"message": "Worker removed successfully"}
+
 def _auto_generate_package_tasks(db, client_id, package):
     """Auto-generate tasks from package template when client is created"""
     pkg_tasks = db.execute("SELECT * FROM package_tasks WHERE package=? ORDER BY category, order_num", (package,)).fetchall()
@@ -645,41 +716,9 @@ async def create_social_post(request: Request):
     db.close()
     return {"message": "Post created"}
 
-# ===== REAL SEO AUDIT ENGINE =====
-@app.get("/audit", response_class=HTMLResponse)
-async def audit_page(request: Request):
-    user = require_auth(request)
-    db = get_db()
-    recent_audits = [dict(r) for r in db.execute(
-        "SELECT * FROM seo_audits ORDER BY created_at DESC LIMIT 20").fetchall()]
-    db.close()
-    return templates.TemplateResponse("audit_page.html", {
-        "request": request, "user": user, "recent_audits": recent_audits
-    })
-
-@app.get("/audit/{audit_id}/results", response_class=HTMLResponse)
-async def audit_results_page(audit_id: int, request: Request):
-    user = require_auth(request)
-    db = get_db()
-    audit_row = db.execute("SELECT * FROM seo_audits WHERE id=?", (audit_id,)).fetchone()
-    db.close()
-    if not audit_row:
-        raise HTTPException(status_code=404, detail="Audit not found")
-    audit_data = dict(audit_row)
-    if audit_data.get("report_data"):
-        audit = json.loads(audit_data["report_data"])
-    else:
-        audit = {"domain": audit_data["website_url"], "url": audit_data["website_url"],
-                 "overall_score": audit_data.get("overall_score", 0),
-                 "maturity_level": "Pending", "timestamp": audit_data["created_at"],
-                 "pillars": {}, "pillar_scores": {},
-                 "critical_issues": [], "warnings": [], "quick_wins": [], "passed": []}
-    return templates.TemplateResponse("audit_results.html", {
-        "request": request, "user": user, "audit": audit
-    })
-
 @app.post("/api/audit/run")
 async def run_live_audit(request: Request):
+    """Dashboard SEO audit — REAL website crawl, login required."""
     user = require_auth(request)
     data = await request.json()
     website_url = data.get("website_url", "").strip()
@@ -698,7 +737,7 @@ async def run_live_audit(request: Request):
         audit_result = run_audit(website_url)
         overall_score = audit_result.get("overall_score", 0)
         report_json = json.dumps(audit_result)
-        db.execute("""UPDATE seo_audits SET status='completed', overall_score=?, report_data=?,
+        db.execute("""UPDATE seo_audits SET status='completed', overall_score=?, audit_data=?,
                       completed_at=datetime('now') WHERE id=?""",
                    (overall_score, report_json, audit_id))
         db.commit()
@@ -714,14 +753,32 @@ async def run_live_audit(request: Request):
 async def create_audit(request: Request):
     user = require_auth(request)
     data = await request.json()
+    website_url = data.get("website_url", "").strip()
+    if not website_url:
+        return JSONResponse({"error": "Please enter a website URL first"}, status_code=400)
+    if not website_url.startswith("http"):
+        website_url = "https://" + website_url
     db = get_db()
     c = db.cursor()
     c.execute("""INSERT INTO seo_audits (client_id, website_url, status, ai_provider, created_by) VALUES (?,?,?,?,?)""",
-              (data.get("client_id"), data["website_url"], "pending", data.get("ai_provider", "claude"), user["id"]))
+              (data.get("client_id"), website_url, "running", data.get("ai_provider", "engine"), user["id"]))
     audit_id = c.lastrowid
     db.commit()
+    try:
+        audit_result = run_audit(website_url)
+        overall_score = audit_result.get("overall_score", 0)
+        report_json = json.dumps(audit_result)
+        db.execute("""UPDATE seo_audits SET status='completed', overall_score=?, audit_data=?,
+                      completed_at=datetime('now') WHERE id=?""",
+                   (overall_score, report_json, audit_id))
+        db.commit()
+    except Exception as e:
+        db.execute("UPDATE seo_audits SET status='failed' WHERE id=?", (audit_id,))
+        db.commit()
+        db.close()
+        return JSONResponse({"error": str(e)}, status_code=500)
     db.close()
-    return {"id": audit_id, "message": "Audit created"}
+    return {"id": audit_id, "overall_score": overall_score, "message": f"Audit completed — Score: {overall_score}/100"}
 
 @app.post("/api/notifications/{notif_id}/read")
 async def mark_notification_read(notif_id: int, request: Request):
@@ -1263,6 +1320,175 @@ async def respond_approval(approval_id: int, request: Request):
     db.commit()
     db.close()
     return {"message": f"Approval {data['status']}"}
+
+# ===== SUPPORT TICKETS (Phase 9) =====
+@app.get("/api/tickets")
+async def list_tickets(request: Request):
+    user = require_auth(request)
+    db = get_db()
+    if user["role"] == "client":
+        tickets = [dict(r) for r in db.execute("""
+            SELECT st.*, u.full_name as assigned_name FROM support_tickets st
+            LEFT JOIN users u ON st.assigned_to=u.id WHERE st.user_id=? ORDER BY st.created_at DESC
+        """, (user["id"],)).fetchall()]
+    elif user["role"] in ("super_admin", "operations_manager", "account_manager"):
+        tickets = [dict(r) for r in db.execute("""
+            SELECT st.*, u.full_name as client_name, a.full_name as assigned_name
+            FROM support_tickets st LEFT JOIN users u ON st.user_id=u.id LEFT JOIN users a ON st.assigned_to=a.id
+            ORDER BY st.created_at DESC
+        """).fetchall()]
+    else:
+        tickets = [dict(r) for r in db.execute("""
+            SELECT st.*, u.full_name as client_name FROM support_tickets st
+            LEFT JOIN users u ON st.user_id=u.id WHERE st.assigned_to=? ORDER BY st.created_at DESC
+        """, (user["id"],)).fetchall()]
+    db.close()
+    return {"tickets": tickets}
+
+@app.post("/api/tickets")
+async def create_ticket(request: Request):
+    user = require_auth(request)
+    data = await request.json()
+    db = get_db()
+    client = None
+    if user["role"] == "client":
+        client = db.execute("SELECT id FROM clients WHERE email=?", (user["email"],)).fetchone()
+    c = db.cursor()
+    c.execute("""INSERT INTO support_tickets (client_id, user_id, subject, description, category, priority)
+                 VALUES (?,?,?,?,?,?)""",
+              (client["id"] if client else data.get("client_id"), user["id"],
+               data["subject"], data.get("description", ""), data.get("category", "general"), data.get("priority", "medium")))
+    ticket_id = c.lastrowid
+    log_activity(db, user["id"], "ticket_created", f"Ticket: {data['subject']}", "ticket", ticket_id)
+    db.commit()
+    db.close()
+    return {"id": ticket_id, "message": "Support ticket created"}
+
+@app.get("/api/tickets/{ticket_id}")
+async def get_ticket(ticket_id: int, request: Request):
+    user = require_auth(request)
+    db = get_db()
+    ticket = db.execute("""
+        SELECT st.*, u.full_name as creator_name, a.full_name as assigned_name
+        FROM support_tickets st LEFT JOIN users u ON st.user_id=u.id LEFT JOIN users a ON st.assigned_to=a.id
+        WHERE st.id=?
+    """, (ticket_id,)).fetchone()
+    if not ticket:
+        db.close()
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    ticket = dict(ticket)
+    if user["role"] == "client" and ticket["user_id"] != user["id"]:
+        db.close()
+        raise HTTPException(status_code=403, detail="Access denied")
+    replies = [dict(r) for r in db.execute("""
+        SELECT tr.*, u.full_name as author_name FROM ticket_replies tr
+        LEFT JOIN users u ON tr.user_id=u.id WHERE tr.ticket_id=? ORDER BY tr.created_at ASC
+    """, (ticket_id,)).fetchall()]
+    db.close()
+    return {"ticket": ticket, "replies": replies}
+
+@app.post("/api/tickets/{ticket_id}/reply")
+async def reply_ticket(ticket_id: int, request: Request):
+    user = require_auth(request)
+    data = await request.json()
+    db = get_db()
+    is_staff = 0 if user["role"] == "client" else 1
+    db.execute("INSERT INTO ticket_replies (ticket_id, user_id, message, is_staff) VALUES (?,?,?,?)",
+               (ticket_id, user["id"], data["message"], is_staff))
+    new_status = "waiting_client" if is_staff else "open"
+    db.execute("UPDATE support_tickets SET status=?, updated_at=datetime('now') WHERE id=?", (new_status, ticket_id))
+    log_activity(db, user["id"], "ticket_reply", f"Reply on ticket #{ticket_id}", "ticket", ticket_id)
+    db.commit()
+    db.close()
+    return {"message": "Reply added"}
+
+@app.put("/api/tickets/{ticket_id}/status")
+async def update_ticket_status(ticket_id: int, request: Request):
+    user = require_auth(request)
+    data = await request.json()
+    db = get_db()
+    new_status = data["status"]
+    resolved_at = "datetime('now')" if new_status in ("resolved", "closed") else None
+    if resolved_at:
+        db.execute("UPDATE support_tickets SET status=?, resolved_at=datetime('now'), updated_at=datetime('now') WHERE id=?", (new_status, ticket_id))
+    else:
+        db.execute("UPDATE support_tickets SET status=?, updated_at=datetime('now') WHERE id=?", (new_status, ticket_id))
+    log_activity(db, user["id"], "ticket_status_updated", f"Ticket #{ticket_id} → {new_status}", "ticket", ticket_id)
+    db.commit()
+    db.close()
+    return {"message": f"Ticket status updated to {new_status}"}
+
+@app.put("/api/tickets/{ticket_id}/assign")
+async def assign_ticket(ticket_id: int, request: Request):
+    user = require_role(request, ["super_admin", "operations_manager", "account_manager"])
+    data = await request.json()
+    db = get_db()
+    db.execute("UPDATE support_tickets SET assigned_to=?, status='in_progress', updated_at=datetime('now') WHERE id=?",
+               (data["assigned_to"], ticket_id))
+    log_activity(db, user["id"], "ticket_assigned", f"Ticket #{ticket_id} assigned to user #{data['assigned_to']}", "ticket", ticket_id)
+    db.commit()
+    db.close()
+    return {"message": "Ticket assigned"}
+
+# ===== CLIENT MESSAGING (Phase 9) =====
+@app.get("/api/client-messages")
+async def get_client_messages(request: Request):
+    user = require_auth(request)
+    db = get_db()
+    if user["role"] == "client":
+        messages = [dict(r) for r in db.execute("""
+            SELECT cm.*, u.full_name as from_name, u2.full_name as to_name
+            FROM client_messages cm LEFT JOIN users u ON cm.from_user_id=u.id LEFT JOIN users u2 ON cm.to_user_id=u2.id
+            WHERE cm.from_user_id=? OR cm.to_user_id=? ORDER BY cm.created_at ASC
+        """, (user["id"], user["id"])).fetchall()]
+    else:
+        messages = [dict(r) for r in db.execute("""
+            SELECT cm.*, u.full_name as from_name, u2.full_name as to_name, c.business_name
+            FROM client_messages cm LEFT JOIN users u ON cm.from_user_id=u.id LEFT JOIN users u2 ON cm.to_user_id=u2.id
+            LEFT JOIN clients c ON cm.client_id=c.id
+            WHERE cm.from_user_id=? OR cm.to_user_id=? ORDER BY cm.created_at ASC
+        """, (user["id"], user["id"])).fetchall()]
+    db.close()
+    return {"messages": messages}
+
+@app.post("/api/client-messages")
+async def send_client_message(request: Request):
+    user = require_auth(request)
+    data = await request.json()
+    db = get_db()
+    client_id = None
+    to_user_id = data.get("to_user_id")
+    if user["role"] == "client":
+        client = db.execute("SELECT id FROM clients WHERE email=?", (user["email"],)).fetchone()
+        client_id = client["id"] if client else None
+        if not to_user_id:
+            manager = db.execute("""
+                SELECT u.id FROM users u JOIN projects p ON (p.assigned_worker_id=u.id OR p.team_leader_id=u.id)
+                WHERE p.client_id=? AND u.role IN ('account_manager','operations_manager','super_admin') LIMIT 1
+            """, (client_id,)).fetchone()
+            if not manager:
+                manager = db.execute("SELECT id FROM users WHERE role='super_admin' LIMIT 1").fetchone()
+            to_user_id = manager["id"] if manager else None
+    else:
+        client_id = data.get("client_id")
+    if not to_user_id:
+        db.close()
+        return JSONResponse({"error": "No recipient found"}, status_code=400)
+    db.execute("INSERT INTO client_messages (client_id, from_user_id, to_user_id, message) VALUES (?,?,?,?)",
+               (client_id, user["id"], to_user_id, data["message"]))
+    log_activity(db, user["id"], "client_message_sent", f"Message to user #{to_user_id}", "message", None)
+    db.commit()
+    db.close()
+    return {"message": "Message sent"}
+
+@app.put("/api/client-messages/read")
+async def mark_messages_read(request: Request):
+    user = require_auth(request)
+    db = get_db()
+    db.execute("UPDATE client_messages SET is_read=1 WHERE to_user_id=? AND is_read=0", (user["id"],))
+    db.commit()
+    db.close()
+    return {"message": "Messages marked as read"}
 
 # ===== DATA EXPORT =====
 @app.get("/api/export/{table_name}")
@@ -2664,11 +2890,10 @@ async def public_free_audit(request: Request):
                       VALUES (?,?,?,?,?,?,?,?,?,?)""",
                    (business_name, contact_name, email, phone, industry, city, site_url, "free_audit", "new",
                     json.dumps({"audit_score": real_audit.get("overall_score", 0), "audit_date": datetime.now().isoformat()})))
-        # Also save in seo_audits table
-        db.execute("""INSERT INTO seo_audits (website_url, status, ai_provider, overall_score, report_data, audit_data, completed_at)
-                      VALUES (?,?,?,?,?,?,datetime('now'))""",
+        db.execute("""INSERT INTO seo_audits (website_url, status, ai_provider, overall_score, audit_data, completed_at)
+                      VALUES (?,?,?,?,?,datetime('now'))""",
                    (site_url, "completed", "engine", real_audit.get("overall_score", 0),
-                    json.dumps(real_audit), json.dumps({"source": "public_free_audit", "business": business_name, "email": email})))
+                    json.dumps(real_audit)))
         db.commit()
     except:
         pass

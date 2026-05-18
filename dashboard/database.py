@@ -5,8 +5,7 @@ import os
 from datetime import datetime, timedelta
 from passlib.hash import bcrypt
 
-_default_db = "/data/agency.db" if os.path.isdir("/data") else os.path.join(os.path.dirname(__file__), "agency.db")
-DB_PATH = os.environ.get("DB_PATH", _default_db)
+DB_PATH = os.environ.get("DB_PATH", os.path.join(os.path.dirname(__file__), "agency.db"))
 
 def get_db():
     conn = sqlite3.connect(DB_PATH)
@@ -123,9 +122,8 @@ def init_db():
         client_id INTEGER REFERENCES clients(id),
         website_url TEXT NOT NULL,
         audit_data TEXT,
-        report_data TEXT,
         overall_score INTEGER,
-        status TEXT DEFAULT 'pending',
+        status TEXT DEFAULT 'pending' CHECK(status IN ('pending','processing','running','completed','failed')),
         report_pdf_path TEXT,
         ai_provider TEXT,
         created_by INTEGER REFERENCES users(id),
@@ -394,6 +392,43 @@ def init_db():
         created_at TEXT DEFAULT (datetime('now'))
     )''')
     
+    # Support tickets (Phase 9)
+    c.execute('''CREATE TABLE IF NOT EXISTS support_tickets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id INTEGER REFERENCES clients(id),
+        user_id INTEGER REFERENCES users(id),
+        subject TEXT NOT NULL,
+        description TEXT,
+        category TEXT DEFAULT 'general' CHECK(category IN ('general','technical','billing','content','urgent')),
+        priority TEXT DEFAULT 'medium' CHECK(priority IN ('low','medium','high','urgent')),
+        status TEXT DEFAULT 'open' CHECK(status IN ('open','in_progress','waiting_client','resolved','closed')),
+        assigned_to INTEGER REFERENCES users(id),
+        resolved_at TEXT,
+        created_at TEXT DEFAULT (datetime('now')),
+        updated_at TEXT DEFAULT (datetime('now'))
+    )''')
+
+    # Ticket replies (Phase 9)
+    c.execute('''CREATE TABLE IF NOT EXISTS ticket_replies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ticket_id INTEGER REFERENCES support_tickets(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES users(id),
+        message TEXT NOT NULL,
+        is_staff INTEGER DEFAULT 0,
+        created_at TEXT DEFAULT (datetime('now'))
+    )''')
+
+    # Client messages — direct messaging to account manager (Phase 9)
+    c.execute('''CREATE TABLE IF NOT EXISTS client_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id INTEGER REFERENCES clients(id),
+        from_user_id INTEGER REFERENCES users(id),
+        to_user_id INTEGER REFERENCES users(id),
+        message TEXT NOT NULL,
+        is_read INTEGER DEFAULT 0,
+        created_at TEXT DEFAULT (datetime('now'))
+    )''')
+
     # Package task templates (NEW)
     c.execute('''CREATE TABLE IF NOT EXISTS package_tasks (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
