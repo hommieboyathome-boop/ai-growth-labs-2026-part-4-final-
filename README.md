@@ -2,8 +2,8 @@
 
 > Full-stack digital marketing agency website with static frontend (38+ pages) and FastAPI backend dashboard.
 
-**Live Site:** https://ai-growth-labs-part2-final-rdmstqlw.devinapps.com  
-**Branch:** `devin/1778433837-ai-seo-agency-website`
+**Repo:** `github.com/hommieboyathome-boop/ai-growth-labs-2026-part-4-final-`  
+**Branch:** `devin/1779101576-full-update`
 
 ---
 
@@ -64,8 +64,8 @@ If you're an AI agent starting a new session on this project:
 1. **Read `PROJECT_TREE.md` first** — Understand the full project structure
 2. **Read `PROJECT_PLAN.md`** — See what's done and what's next
 3. **Check `FEASIBILITY_REPORT.md`** — Time estimates and dependencies
-4. **Use `neworigin` remote** for git push (NOT `origin`)
-5. **Branch:** `devin/1778433837-ai-seo-agency-website`
+4. **Repo:** `hommieboyathome-boop/ai-growth-labs-2026-part-4-final-`
+5. **Branch:** `devin/1779101576-full-update`
 
 ### Key conventions:
 - Service pages: `pages/[service-name].html`

@@ -1,10 +1,9 @@
 # AI Growth Labs — Master Project Plan
 ## Step-by-Step Build Roadmap
 
-**Repo:** `github.com/mariadomiguz-a11y/ai-growth-labs-final-3-update`  
-**Branch:** `devin/1778433837-ai-seo-agency-website`  
+**Repo:** `github.com/hommieboyathome-boop/ai-growth-labs-2026-part-4-final-`  
+**Branch:** `devin/1779101576-full-update`  
 **Last Updated:** May 2026  
-**Live Frontend:** https://ai-growth-labs-part2-final-rdmstqlw.devinapps.com  
 
 ---
 
