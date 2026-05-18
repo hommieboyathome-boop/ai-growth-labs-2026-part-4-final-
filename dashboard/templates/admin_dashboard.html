@@ -19,6 +19,9 @@
 <a href="/activity">📜Activity Log</a>
 <a href="/performance">📊Performance</a>
 <a href="/settings">⚙️API Settings</a>
+<a href="/crm">💼 CRM Pipeline</a>
+<div class="nav-section" style="margin-top:16px">Quick Links</div>
+<a href="/" target="_blank">🚀 View Frontend Website</a>
 </nav>
 <div class="sidebar-user"><div class="user-avatar">{{ user.full_name[:2]|upper }}</div>
 <div><strong>{{ user.full_name }}</strong><small>{{ user.role }}</small></div></div></aside>
@@ -31,6 +34,7 @@
 <button class="btn btn-secondary" onclick="openModal('addWorkerModal')">+ Add Worker</button>
 {% if unread_chats > 0 %}<a href="/team-chat" class="btn btn-warning">💬 {{ unread_chats }} New Messages</a>{% endif %}
 {% if chat_requests|length > 0 %}<a href="/monitor" class="btn btn-warning">🔔 {{ chat_requests|length }} Chat Requests</a>{% endif %}
+<a href="/" target="_blank" class="btn btn-secondary">🚀 View Site</a>
 <a href="/logout" class="btn btn-outline">Logout</a></div></div>
 
 <div class="stats-grid">
