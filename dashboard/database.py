@@ -392,6 +392,43 @@ def init_db():
         created_at TEXT DEFAULT (datetime('now'))
     )''')
     
+    # Support tickets (Phase 9)
+    c.execute('''CREATE TABLE IF NOT EXISTS support_tickets (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id INTEGER REFERENCES clients(id),
+        user_id INTEGER REFERENCES users(id),
+        subject TEXT NOT NULL,
+        description TEXT,
+        category TEXT DEFAULT 'general' CHECK(category IN ('general','technical','billing','content','urgent')),
+        priority TEXT DEFAULT 'medium' CHECK(priority IN ('low','medium','high','urgent')),
+        status TEXT DEFAULT 'open' CHECK(status IN ('open','in_progress','waiting_client','resolved','closed')),
+        assigned_to INTEGER REFERENCES users(id),
+        resolved_at TEXT,
+        created_at TEXT DEFAULT (datetime('now')),
+        updated_at TEXT DEFAULT (datetime('now'))
+    )''')
+
+    # Ticket replies (Phase 9)
+    c.execute('''CREATE TABLE IF NOT EXISTS ticket_replies (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ticket_id INTEGER REFERENCES support_tickets(id) ON DELETE CASCADE,
+        user_id INTEGER REFERENCES users(id),
+        message TEXT NOT NULL,
+        is_staff INTEGER DEFAULT 0,
+        created_at TEXT DEFAULT (datetime('now'))
+    )''')
+
+    # Client messages — direct messaging to account manager (Phase 9)
+    c.execute('''CREATE TABLE IF NOT EXISTS client_messages (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id INTEGER REFERENCES clients(id),
+        from_user_id INTEGER REFERENCES users(id),
+        to_user_id INTEGER REFERENCES users(id),
+        message TEXT NOT NULL,
+        is_read INTEGER DEFAULT 0,
+        created_at TEXT DEFAULT (datetime('now'))
+    )''')
+
     # Package task templates (NEW)
     c.execute('''CREATE TABLE IF NOT EXISTS package_tasks (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

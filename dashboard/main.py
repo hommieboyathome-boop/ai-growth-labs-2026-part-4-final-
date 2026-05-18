@@ -286,14 +286,27 @@ async def client_portal(request: Request):
         data["invoices"] = [dict(r) for r in db.execute("SELECT * FROM invoices WHERE client_id=? ORDER BY created_at DESC", (client["id"],)).fetchall()]
         data["rankings"] = [dict(r) for r in db.execute("SELECT * FROM keyword_rankings WHERE client_id=? ORDER BY tracked_date DESC LIMIT 50", (client["id"],)).fetchall()]
         data["approvals"] = [dict(r) for r in db.execute("SELECT * FROM approval_requests WHERE client_id=? ORDER BY created_at DESC", (client["id"],)).fetchall()]
+        data["tickets"] = [dict(r) for r in db.execute("""
+            SELECT st.*, a.full_name as assigned_name FROM support_tickets st
+            LEFT JOIN users a ON st.assigned_to=a.id WHERE st.user_id=? ORDER BY st.created_at DESC
+        """, (user["id"],)).fetchall()]
+        data["messages"] = [dict(r) for r in db.execute("""
+            SELECT cm.*, u.full_name as from_name, u2.full_name as to_name
+            FROM client_messages cm LEFT JOIN users u ON cm.from_user_id=u.id LEFT JOIN users u2 ON cm.to_user_id=u2.id
+            WHERE cm.from_user_id=? OR cm.to_user_id=? ORDER BY cm.created_at ASC
+        """, (user["id"], user["id"])).fetchall()]
+        unread_messages = sum(1 for m in data["messages"] if m["to_user_id"] == user["id"] and not m["is_read"])
         total_tasks = len(tasks_all)
         completed = sum(1 for t in tasks_all if t["status"] == "completed")
+        open_tickets = sum(1 for t in data["tickets"] if t["status"] in ("open", "in_progress"))
         data["stats"] = {
             "total_projects": len(projects),
             "total_tasks": total_tasks,
             "completed_tasks": completed,
             "completion_pct": round(completed/total_tasks*100) if total_tasks else 0,
             "pending_approvals": sum(1 for a in data["approvals"] if a["status"] == "pending"),
+            "open_tickets": open_tickets,
+            "unread_messages": unread_messages,
         }
     else:
         data["client"] = None
@@ -303,7 +316,9 @@ async def client_portal(request: Request):
         data["invoices"] = []
         data["rankings"] = []
         data["approvals"] = []
-        data["stats"] = {"total_projects": 0, "total_tasks": 0, "completed_tasks": 0, "completion_pct": 0, "pending_approvals": 0}
+        data["tickets"] = []
+        data["messages"] = []
+        data["stats"] = {"total_projects": 0, "total_tasks": 0, "completed_tasks": 0, "completion_pct": 0, "pending_approvals": 0, "open_tickets": 0, "unread_messages": 0}
     db.close()
     return templates.TemplateResponse("client_portal.html", data)
 
@@ -1305,6 +1320,175 @@ async def respond_approval(approval_id: int, request: Request):
     db.commit()
     db.close()
     return {"message": f"Approval {data['status']}"}
+
+# ===== SUPPORT TICKETS (Phase 9) =====
+@app.get("/api/tickets")
+async def list_tickets(request: Request):
+    user = require_auth(request)
+    db = get_db()
+    if user["role"] == "client":
+        tickets = [dict(r) for r in db.execute("""
+            SELECT st.*, u.full_name as assigned_name FROM support_tickets st
+            LEFT JOIN users u ON st.assigned_to=u.id WHERE st.user_id=? ORDER BY st.created_at DESC
+        """, (user["id"],)).fetchall()]
+    elif user["role"] in ("super_admin", "operations_manager", "account_manager"):
+        tickets = [dict(r) for r in db.execute("""
+            SELECT st.*, u.full_name as client_name, a.full_name as assigned_name
+            FROM support_tickets st LEFT JOIN users u ON st.user_id=u.id LEFT JOIN users a ON st.assigned_to=a.id
+            ORDER BY st.created_at DESC
+        """).fetchall()]
+    else:
+        tickets = [dict(r) for r in db.execute("""
+            SELECT st.*, u.full_name as client_name FROM support_tickets st
+            LEFT JOIN users u ON st.user_id=u.id WHERE st.assigned_to=? ORDER BY st.created_at DESC
+        """, (user["id"],)).fetchall()]
+    db.close()
+    return {"tickets": tickets}
+
+@app.post("/api/tickets")
+async def create_ticket(request: Request):
+    user = require_auth(request)
+    data = await request.json()
+    db = get_db()
+    client = None
+    if user["role"] == "client":
+        client = db.execute("SELECT id FROM clients WHERE email=?", (user["email"],)).fetchone()
+    c = db.cursor()
+    c.execute("""INSERT INTO support_tickets (client_id, user_id, subject, description, category, priority)
+                 VALUES (?,?,?,?,?,?)""",
+              (client["id"] if client else data.get("client_id"), user["id"],
+               data["subject"], data.get("description", ""), data.get("category", "general"), data.get("priority", "medium")))
+    ticket_id = c.lastrowid
+    log_activity(db, user["id"], "ticket_created", f"Ticket: {data['subject']}", "ticket", ticket_id)
+    db.commit()
+    db.close()
+    return {"id": ticket_id, "message": "Support ticket created"}
+
+@app.get("/api/tickets/{ticket_id}")
+async def get_ticket(ticket_id: int, request: Request):
+    user = require_auth(request)
+    db = get_db()
+    ticket = db.execute("""
+        SELECT st.*, u.full_name as creator_name, a.full_name as assigned_name
+        FROM support_tickets st LEFT JOIN users u ON st.user_id=u.id LEFT JOIN users a ON st.assigned_to=a.id
+        WHERE st.id=?
+    """, (ticket_id,)).fetchone()
+    if not ticket:
+        db.close()
+        raise HTTPException(status_code=404, detail="Ticket not found")
+    ticket = dict(ticket)
+    if user["role"] == "client" and ticket["user_id"] != user["id"]:
+        db.close()
+        raise HTTPException(status_code=403, detail="Access denied")
+    replies = [dict(r) for r in db.execute("""
+        SELECT tr.*, u.full_name as author_name FROM ticket_replies tr
+        LEFT JOIN users u ON tr.user_id=u.id WHERE tr.ticket_id=? ORDER BY tr.created_at ASC
+    """, (ticket_id,)).fetchall()]
+    db.close()
+    return {"ticket": ticket, "replies": replies}
+
+@app.post("/api/tickets/{ticket_id}/reply")
+async def reply_ticket(ticket_id: int, request: Request):
+    user = require_auth(request)
+    data = await request.json()
+    db = get_db()
+    is_staff = 0 if user["role"] == "client" else 1
+    db.execute("INSERT INTO ticket_replies (ticket_id, user_id, message, is_staff) VALUES (?,?,?,?)",
+               (ticket_id, user["id"], data["message"], is_staff))
+    new_status = "waiting_client" if is_staff else "open"
+    db.execute("UPDATE support_tickets SET status=?, updated_at=datetime('now') WHERE id=?", (new_status, ticket_id))
+    log_activity(db, user["id"], "ticket_reply", f"Reply on ticket #{ticket_id}", "ticket", ticket_id)
+    db.commit()
+    db.close()
+    return {"message": "Reply added"}
+
+@app.put("/api/tickets/{ticket_id}/status")
+async def update_ticket_status(ticket_id: int, request: Request):
+    user = require_auth(request)
+    data = await request.json()
+    db = get_db()
+    new_status = data["status"]
+    resolved_at = "datetime('now')" if new_status in ("resolved", "closed") else None
+    if resolved_at:
+        db.execute("UPDATE support_tickets SET status=?, resolved_at=datetime('now'), updated_at=datetime('now') WHERE id=?", (new_status, ticket_id))
+    else:
+        db.execute("UPDATE support_tickets SET status=?, updated_at=datetime('now') WHERE id=?", (new_status, ticket_id))
+    log_activity(db, user["id"], "ticket_status_updated", f"Ticket #{ticket_id} → {new_status}", "ticket", ticket_id)
+    db.commit()
+    db.close()
+    return {"message": f"Ticket status updated to {new_status}"}
+
+@app.put("/api/tickets/{ticket_id}/assign")
+async def assign_ticket(ticket_id: int, request: Request):
+    user = require_role(request, ["super_admin", "operations_manager", "account_manager"])
+    data = await request.json()
+    db = get_db()
+    db.execute("UPDATE support_tickets SET assigned_to=?, status='in_progress', updated_at=datetime('now') WHERE id=?",
+               (data["assigned_to"], ticket_id))
+    log_activity(db, user["id"], "ticket_assigned", f"Ticket #{ticket_id} assigned to user #{data['assigned_to']}", "ticket", ticket_id)
+    db.commit()
+    db.close()
+    return {"message": "Ticket assigned"}
+
+# ===== CLIENT MESSAGING (Phase 9) =====
+@app.get("/api/client-messages")
+async def get_client_messages(request: Request):
+    user = require_auth(request)
+    db = get_db()
+    if user["role"] == "client":
+        messages = [dict(r) for r in db.execute("""
+            SELECT cm.*, u.full_name as from_name, u2.full_name as to_name
+            FROM client_messages cm LEFT JOIN users u ON cm.from_user_id=u.id LEFT JOIN users u2 ON cm.to_user_id=u2.id
+            WHERE cm.from_user_id=? OR cm.to_user_id=? ORDER BY cm.created_at ASC
+        """, (user["id"], user["id"])).fetchall()]
+    else:
+        messages = [dict(r) for r in db.execute("""
+            SELECT cm.*, u.full_name as from_name, u2.full_name as to_name, c.business_name
+            FROM client_messages cm LEFT JOIN users u ON cm.from_user_id=u.id LEFT JOIN users u2 ON cm.to_user_id=u2.id
+            LEFT JOIN clients c ON cm.client_id=c.id
+            WHERE cm.from_user_id=? OR cm.to_user_id=? ORDER BY cm.created_at ASC
+        """, (user["id"], user["id"])).fetchall()]
+    db.close()
+    return {"messages": messages}
+
+@app.post("/api/client-messages")
+async def send_client_message(request: Request):
+    user = require_auth(request)
+    data = await request.json()
+    db = get_db()
+    client_id = None
+    to_user_id = data.get("to_user_id")
+    if user["role"] == "client":
+        client = db.execute("SELECT id FROM clients WHERE email=?", (user["email"],)).fetchone()
+        client_id = client["id"] if client else None
+        if not to_user_id:
+            manager = db.execute("""
+                SELECT u.id FROM users u JOIN projects p ON (p.assigned_worker_id=u.id OR p.team_leader_id=u.id)
+                WHERE p.client_id=? AND u.role IN ('account_manager','operations_manager','super_admin') LIMIT 1
+            """, (client_id,)).fetchone()
+            if not manager:
+                manager = db.execute("SELECT id FROM users WHERE role='super_admin' LIMIT 1").fetchone()
+            to_user_id = manager["id"] if manager else None
+    else:
+        client_id = data.get("client_id")
+    if not to_user_id:
+        db.close()
+        return JSONResponse({"error": "No recipient found"}, status_code=400)
+    db.execute("INSERT INTO client_messages (client_id, from_user_id, to_user_id, message) VALUES (?,?,?,?)",
+               (client_id, user["id"], to_user_id, data["message"]))
+    log_activity(db, user["id"], "client_message_sent", f"Message to user #{to_user_id}", "message", None)
+    db.commit()
+    db.close()
+    return {"message": "Message sent"}
+
+@app.put("/api/client-messages/read")
+async def mark_messages_read(request: Request):
+    user = require_auth(request)
+    db = get_db()
+    db.execute("UPDATE client_messages SET is_read=1 WHERE to_user_id=? AND is_read=0", (user["id"],))
+    db.commit()
+    db.close()
+    return {"message": "Messages marked as read"}
 
 # ===== DATA EXPORT =====
 @app.get("/api/export/{table_name}")
