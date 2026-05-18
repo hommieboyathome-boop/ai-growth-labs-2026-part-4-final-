@@ -394,6 +394,75 @@ def init_db():
         created_at TEXT DEFAULT (datetime('now'))
     )''')
     
+    # CRM Contacts (Phase 10)
+    c.execute('''CREATE TABLE IF NOT EXISTS crm_contacts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        client_id INTEGER REFERENCES clients(id),
+        first_name TEXT NOT NULL,
+        last_name TEXT,
+        email TEXT,
+        phone TEXT,
+        company TEXT,
+        job_title TEXT,
+        source TEXT DEFAULT 'manual' CHECK(source IN ('manual','website','referral','linkedin','google_ads','facebook_ads','cold_outreach','hubspot','other')),
+        lifecycle_stage TEXT DEFAULT 'lead' CHECK(lifecycle_stage IN ('subscriber','lead','mql','sql','opportunity','customer','evangelist')),
+        last_contacted TEXT,
+        notes TEXT,
+        tags TEXT,
+        created_by INTEGER REFERENCES users(id),
+        created_at TEXT DEFAULT (datetime('now')),
+        updated_at TEXT DEFAULT (datetime('now'))
+    )''')
+
+    # CRM Deals / Pipeline (Phase 10)
+    c.execute('''CREATE TABLE IF NOT EXISTS crm_deals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        contact_id INTEGER REFERENCES crm_contacts(id),
+        client_id INTEGER REFERENCES clients(id),
+        title TEXT NOT NULL,
+        value REAL DEFAULT 0,
+        currency TEXT DEFAULT 'USD',
+        stage TEXT DEFAULT 'prospecting' CHECK(stage IN ('prospecting','qualification','proposal','negotiation','closed_won','closed_lost')),
+        probability INTEGER DEFAULT 10,
+        expected_close_date TEXT,
+        actual_close_date TEXT,
+        assigned_to INTEGER REFERENCES users(id),
+        source TEXT,
+        notes TEXT,
+        lost_reason TEXT,
+        created_by INTEGER REFERENCES users(id),
+        created_at TEXT DEFAULT (datetime('now')),
+        updated_at TEXT DEFAULT (datetime('now'))
+    )''')
+
+    # CRM Activities (Phase 10)
+    c.execute('''CREATE TABLE IF NOT EXISTS crm_activities (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        contact_id INTEGER REFERENCES crm_contacts(id),
+        deal_id INTEGER REFERENCES crm_deals(id),
+        user_id INTEGER REFERENCES users(id),
+        activity_type TEXT NOT NULL CHECK(activity_type IN ('call','email','meeting','note','task','follow_up')),
+        subject TEXT NOT NULL,
+        description TEXT,
+        scheduled_at TEXT,
+        completed_at TEXT,
+        outcome TEXT,
+        created_at TEXT DEFAULT (datetime('now'))
+    )''')
+
+    # Integration logs (Phase 10)
+    c.execute('''CREATE TABLE IF NOT EXISTS integration_logs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        provider TEXT NOT NULL,
+        action TEXT NOT NULL,
+        status TEXT DEFAULT 'success' CHECK(status IN ('success','error','pending')),
+        request_data TEXT,
+        response_data TEXT,
+        error_message TEXT,
+        user_id INTEGER REFERENCES users(id),
+        created_at TEXT DEFAULT (datetime('now'))
+    )''')
+
     # Package task templates (NEW)
     c.execute('''CREATE TABLE IF NOT EXISTS package_tasks (
         id INTEGER PRIMARY KEY AUTOINCREMENT,

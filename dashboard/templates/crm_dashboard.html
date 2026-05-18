@@ -1,0 +1,305 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>CRM Pipeline — AI Growth Labs OS</title>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/static/css/dashboard.css">
+<style>
+.pipeline-board{display:flex;gap:12px;overflow-x:auto;padding:8px 0}
+.pipeline-col{min-width:220px;flex:1;background:#0F172A;border-radius:12px;padding:12px}
+.pipeline-col h4{font-size:13px;color:#94A3B8;text-transform:uppercase;letter-spacing:1px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center}
+.pipeline-col h4 span{background:#1E293B;color:#E2E8F0;padding:2px 8px;border-radius:12px;font-size:12px}
+.deal-card{background:#1E293B;border-radius:8px;padding:12px;margin-bottom:8px;cursor:pointer;border-left:3px solid #0891B2;transition:transform .15s}
+.deal-card:hover{transform:translateY(-2px)}
+.deal-card .deal-title{font-weight:600;color:#E2E8F0;font-size:14px}
+.deal-card .deal-value{color:#34D399;font-weight:700;font-size:16px;margin:4px 0}
+.deal-card .deal-meta{font-size:12px;color:#64748B}
+.pipeline-col.won{border-top:3px solid #34D399}
+.pipeline-col.lost{border-top:3px solid #EF4444}
+.crm-tabs{display:flex;gap:4px;margin-bottom:16px;border-bottom:2px solid #1E293B}
+.crm-tabs button{padding:10px 20px;border:none;background:transparent;color:#94A3B8;font-size:14px;font-weight:600;cursor:pointer;border-bottom:2px solid transparent;margin-bottom:-2px;transition:all .2s}
+.crm-tabs button.active{color:#0891B2;border-bottom-color:#0891B2}
+.crm-tabs button:hover{color:#E2E8F0}
+.crm-tab{display:none}.crm-tab.active{display:block}
+.integration-card{display:flex;align-items:center;gap:16px;background:#1E293B;border-radius:12px;padding:16px;margin-bottom:12px}
+.integration-card .int-icon{font-size:28px;width:48px;height:48px;display:flex;align-items:center;justify-content:center;background:#0F172A;border-radius:8px}
+.integration-card .int-info{flex:1}
+.integration-card .int-info h4{color:#E2E8F0;margin:0 0 4px}
+.integration-card .int-info p{color:#64748B;font-size:13px;margin:0}
+.integration-card .int-status{font-size:12px;padding:4px 12px;border-radius:20px;font-weight:600}
+.int-status.connected{background:#065F46;color:#34D399}
+.int-status.not-connected{background:#7F1D1D;color:#FCA5A5}
+.activity-item{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid #1E293B}
+.activity-item .act-icon{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
+.act-icon.call{background:#164E63}.act-icon.email{background:#1E3A5F}.act-icon.meeting{background:#312E81}.act-icon.note{background:#1E293B}.act-icon.task{background:#065F46}.act-icon.follow_up{background:#78350F}
+.contact-form,.deal-form,.activity-form{display:flex;flex-direction:column;gap:10px}
+.contact-form input,.contact-form select,.contact-form textarea,.deal-form input,.deal-form select,.deal-form textarea,.activity-form input,.activity-form select,.activity-form textarea{padding:10px 14px;border:1px solid #334155;border-radius:8px;background:#0F172A;color:#E2E8F0;font-size:14px;font-family:Inter,sans-serif}
+.form-row{display:flex;gap:10px}.form-row>*{flex:1}
+</style></head><body>
+<aside class="sidebar"><div class="sidebar-brand">AI Growth<span>Labs</span></div>
+<nav><div class="nav-section">Main</div>
+<a href="/dashboard">📊 Dashboard</a>
+<a href="/crm" class="active">💼 CRM Pipeline</a>
+<a href="/monitor">📡 Team Monitor</a>
+<a href="/team-chat">💬 Team Chat</a>
+<a href="/analytics">📈 Analytics</a>
+<a href="/settings">⚙️ Settings</a>
+<div class="nav-section" style="margin-top:16px">Quick Links</div>
+<a href="/" target="_blank">🚀 View Frontend Website</a>
+</nav>
+<div class="sidebar-user"><div class="user-avatar">{{ user.full_name[:2]|upper }}</div>
+<div><strong>{{ user.full_name }}</strong><small>{{ user.role }}</small></div></div></aside>
+<main class="main">
+<div class="header-bar"><h1>💼 CRM & Pipeline</h1><span>Manage contacts, deals, and integrations</span>
+<div class="header-actions">
+<button class="btn btn-primary" onclick="openModal('addContactModal')">+ Add Contact</button>
+<button class="btn btn-secondary" onclick="openModal('addDealModal')">+ New Deal</button>
+<button class="btn btn-secondary" onclick="openModal('logActivityModal')">+ Log Activity</button>
+<a href="/dashboard" class="btn btn-outline">← Back</a></div></div>
+
+<div class="stats-grid">
+<div class="stat-card"><div class="stat-label">Total Pipeline</div><div class="stat-value cyan">${{ "{:,.0f}".format(total_pipeline) }}</div><div class="stat-sub">Open deals value</div></div>
+<div class="stat-card"><div class="stat-label">Won Revenue</div><div class="stat-value green">${{ "{:,.0f}".format(won_value) }}</div><div class="stat-sub">Closed won total</div></div>
+<div class="stat-card"><div class="stat-label">Total Contacts</div><div class="stat-value">{{ contacts|length }}</div><div class="stat-sub">In CRM</div></div>
+<div class="stat-card"><div class="stat-label">Active Deals</div><div class="stat-value orange">{{ deals|length }}</div><div class="stat-sub">All stages</div></div>
+</div>
+
+<div class="crm-tabs">
+<button class="active" onclick="switchCrmTab(this,'tab-pipeline')">Pipeline</button>
+<button onclick="switchCrmTab(this,'tab-contacts')">Contacts</button>
+<button onclick="switchCrmTab(this,'tab-activities')">Activities</button>
+<button onclick="switchCrmTab(this,'tab-integrations')">Integrations</button>
+</div>
+
+<!-- Pipeline Tab -->
+<div class="crm-tab active" id="tab-pipeline">
+<div class="pipeline-board">
+{% for stage_key, stage_label in [('prospecting','Prospecting'),('qualification','Qualification'),('proposal','Proposal'),('negotiation','Negotiation'),('closed_won','Won'),('closed_lost','Lost')] %}
+<div class="pipeline-col {{ 'won' if stage_key=='closed_won' else 'lost' if stage_key=='closed_lost' else '' }}">
+<h4>{{ stage_label }} <span>{{ pipeline_stats[stage_key].count }} — ${{ "{:,.0f}".format(pipeline_stats[stage_key].value) }}</span></h4>
+{% for d in deals if d.stage == stage_key %}
+<div class="deal-card" onclick="viewDeal({{ d.id }})">
+<div class="deal-title">{{ d.title }}</div>
+<div class="deal-value">${{ "{:,.0f}".format(d.value) }}</div>
+<div class="deal-meta">{{ d.contact_name or d.client_name or 'No contact' }}<br>
+{% if d.expected_close_date %}Close: {{ d.expected_close_date }}{% endif %}
+{% if d.assigned_name %}<br>→ {{ d.assigned_name }}{% endif %}</div>
+</div>
+{% endfor %}
+</div>
+{% endfor %}
+</div>
+</div>
+
+<!-- Contacts Tab -->
+<div class="crm-tab" id="tab-contacts">
+<div class="card"><h3>👥 CRM Contacts</h3>
+{% if contacts %}
+<table><thead><tr><th>Name</th><th>Email</th><th>Company</th><th>Source</th><th>Stage</th><th>Last Contact</th><th>Actions</th></tr></thead><tbody>
+{% for c in contacts %}
+<tr><td><strong>{{ c.first_name }} {{ c.last_name or '' }}</strong><br><small>{{ c.job_title or '' }}</small></td>
+<td><small>{{ c.email or '-' }}</small></td><td>{{ c.company or '-' }}</td>
+<td><span class="badge badge-{{ c.source }}">{{ c.source }}</span></td>
+<td><span class="badge badge-{{ c.lifecycle_stage }}">{{ c.lifecycle_stage }}</span></td>
+<td><small>{{ c.last_contacted[:10] if c.last_contacted else 'Never' }}</small></td>
+<td><button class="btn btn-sm btn-primary" onclick="editContact({{ c.id }})">Edit</button>
+<button class="btn btn-sm btn-danger" onclick="deleteContact({{ c.id }})">🗑️</button></td></tr>
+{% endfor %}</tbody></table>
+{% else %}<p style="color:#64748B">No CRM contacts yet. Add one above to start building your pipeline.</p>{% endif %}
+</div>
+</div>
+
+<!-- Activities Tab -->
+<div class="crm-tab" id="tab-activities">
+<div class="card"><h3>📋 Recent Activities</h3>
+{% if activities %}
+{% for a in activities %}
+<div class="activity-item">
+<div class="act-icon {{ a.activity_type }}">{% if a.activity_type=='call' %}📞{% elif a.activity_type=='email' %}📧{% elif a.activity_type=='meeting' %}🤝{% elif a.activity_type=='note' %}📝{% elif a.activity_type=='task' %}✅{% else %}🔔{% endif %}</div>
+<div style="flex:1">
+<strong style="color:#E2E8F0">{{ a.subject }}</strong>
+<div style="font-size:13px;color:#94A3B8">{{ a.user_name or 'System' }} → {{ a.contact_name or 'N/A' }} · {{ a.activity_type|title }}</div>
+{% if a.description %}<p style="color:#CBD5E1;font-size:13px;margin:4px 0 0">{{ a.description[:120] }}</p>{% endif %}
+</div>
+<small style="color:#64748B;white-space:nowrap">{{ a.created_at[:16] }}</small>
+</div>
+{% endfor %}
+{% else %}<p style="color:#64748B">No activities logged yet.</p>{% endif %}
+</div>
+</div>
+
+<!-- Integrations Tab -->
+<div class="crm-tab" id="tab-integrations">
+<div class="card"><h3>🔌 Integration Status</h3>
+<p style="color:#94A3B8;margin-bottom:16px">Configure API keys in <a href="/settings" style="color:#0891B2">Settings</a> to activate integrations.</p>
+<div class="integration-card"><div class="int-icon">📞</div><div class="int-info"><h4>Twilio</h4><p>Call tracking, SMS notifications, click-to-call</p></div>
+<span class="int-status not-connected">Not Connected</span>
+<button class="btn btn-sm btn-secondary" onclick="testIntegration('twilio')">Test</button></div>
+<div class="integration-card"><div class="int-icon">💳</div><div class="int-info"><h4>Stripe</h4><p>Payment processing, auto-invoicing, subscription billing</p></div>
+<span class="int-status not-connected">Not Connected</span>
+<button class="btn btn-sm btn-secondary" onclick="testIntegration('stripe')">Test</button></div>
+<div class="integration-card"><div class="int-icon">🤖</div><div class="int-info"><h4>OpenAI / ChatGPT</h4><p>AI content generation, SEO analysis, automated reports</p></div>
+<span class="int-status not-connected">Not Connected</span>
+<button class="btn btn-sm btn-secondary" onclick="testIntegration('chatgpt')">Test</button></div>
+<div class="integration-card"><div class="int-icon">🔍</div><div class="int-info"><h4>Google Search Console</h4><p>Search performance data, indexing status</p></div>
+<span class="int-status not-connected">Not Connected</span>
+<button class="btn btn-sm btn-secondary" onclick="testIntegration('google_search_console')">Test</button></div>
+<div class="integration-card"><div class="int-icon">💬</div><div class="int-info"><h4>Slack</h4><p>Team notifications, deal alerts, task updates</p></div>
+<span class="int-status not-connected">Not Connected</span>
+<button class="btn btn-sm btn-secondary" onclick="testIntegration('slack')">Test</button></div>
+<div class="integration-card"><div class="int-icon">📧</div><div class="int-info"><h4>Email (SMTP)</h4><p>Automated emails, report delivery, follow-ups</p></div>
+<span class="int-status not-connected">Not Connected</span>
+<button class="btn btn-sm btn-secondary" onclick="testIntegration('smtp')">Test</button></div>
+</div>
+
+{% if integration_logs %}
+<div class="card"><h3>📜 Integration Logs</h3>
+<table><thead><tr><th>Provider</th><th>Action</th><th>Status</th><th>Message</th><th>Time</th></tr></thead><tbody>
+{% for l in integration_logs %}
+<tr><td><strong>{{ l.provider }}</strong></td><td>{{ l.action }}</td>
+<td><span class="badge badge-{{ l.status }}">{{ l.status }}</span></td>
+<td><small>{{ l.error_message or l.response_data or '-' }}</small></td>
+<td><small>{{ l.created_at[:16] }}</small></td></tr>
+{% endfor %}</tbody></table></div>
+{% endif %}
+</div>
+
+<!-- Add Contact Modal -->
+<div class="modal-overlay" id="addContactModal"><div class="modal"><div class="modal-header"><h3>Add CRM Contact</h3><button onclick="closeModal('addContactModal')" class="modal-close">&times;</button></div>
+<div class="modal-body"><div class="contact-form">
+<div class="form-row"><input id="cc_first" placeholder="First Name *"><input id="cc_last" placeholder="Last Name"></div>
+<div class="form-row"><input id="cc_email" placeholder="Email" type="email"><input id="cc_phone" placeholder="Phone"></div>
+<div class="form-row"><input id="cc_company" placeholder="Company"><input id="cc_title" placeholder="Job Title"></div>
+<div class="form-row">
+<select id="cc_source"><option value="manual">Manual Entry</option><option value="website">Website Lead</option><option value="referral">Referral</option><option value="linkedin">LinkedIn</option><option value="google_ads">Google Ads</option><option value="facebook_ads">Facebook Ads</option><option value="cold_outreach">Cold Outreach</option></select>
+<select id="cc_stage"><option value="lead">Lead</option><option value="subscriber">Subscriber</option><option value="mql">MQL</option><option value="sql">SQL</option><option value="opportunity">Opportunity</option><option value="customer">Customer</option></select>
+</div>
+<select id="cc_client"><option value="">Link to Client (optional)</option>{% for cl in clients_list %}<option value="{{ cl.id }}">{{ cl.business_name }}</option>{% endfor %}</select>
+<textarea id="cc_notes" placeholder="Notes..." rows="3"></textarea>
+<button class="btn btn-primary btn-full" onclick="addContact()">Add Contact</button>
+</div></div></div></div>
+
+<!-- Add Deal Modal -->
+<div class="modal-overlay" id="addDealModal"><div class="modal"><div class="modal-header"><h3>New Deal</h3><button onclick="closeModal('addDealModal')" class="modal-close">&times;</button></div>
+<div class="modal-body"><div class="deal-form">
+<input id="nd_title" placeholder="Deal Title *">
+<div class="form-row"><input id="nd_value" placeholder="Deal Value ($)" type="number" min="0">
+<select id="nd_stage"><option value="prospecting">Prospecting</option><option value="qualification">Qualification</option><option value="proposal">Proposal</option><option value="negotiation">Negotiation</option><option value="closed_won">Closed Won</option><option value="closed_lost">Closed Lost</option></select></div>
+<div class="form-row"><input id="nd_close_date" type="date" title="Expected Close Date">
+<select id="nd_assigned">{% for u in sales_users %}<option value="{{ u.id }}">{{ u.full_name }}</option>{% endfor %}</select></div>
+<select id="nd_client"><option value="">Link to Client (optional)</option>{% for cl in clients_list %}<option value="{{ cl.id }}">{{ cl.business_name }}</option>{% endfor %}</select>
+<textarea id="nd_notes" placeholder="Notes..." rows="3"></textarea>
+<button class="btn btn-primary btn-full" onclick="addDeal()">Create Deal</button>
+</div></div></div></div>
+
+<!-- Log Activity Modal -->
+<div class="modal-overlay" id="logActivityModal"><div class="modal"><div class="modal-header"><h3>Log Activity</h3><button onclick="closeModal('logActivityModal')" class="modal-close">&times;</button></div>
+<div class="modal-body"><div class="activity-form">
+<div class="form-row">
+<select id="la_type"><option value="call">📞 Call</option><option value="email">📧 Email</option><option value="meeting">🤝 Meeting</option><option value="note">📝 Note</option><option value="task">✅ Task</option><option value="follow_up">🔔 Follow Up</option></select>
+<input id="la_subject" placeholder="Subject *">
+</div>
+<textarea id="la_desc" placeholder="Description..." rows="3"></textarea>
+<div class="form-row"><input id="la_scheduled" type="datetime-local" title="Scheduled At"><input id="la_outcome" placeholder="Outcome"></div>
+<button class="btn btn-primary btn-full" onclick="logActivity()">Log Activity</button>
+</div></div></div></div>
+
+<!-- Deal Detail Modal -->
+<div class="modal-overlay" id="dealDetailModal"><div class="modal" style="max-width:600px"><div class="modal-header"><h3 id="dealModalTitle">Deal Details</h3><button onclick="closeModal('dealDetailModal')" class="modal-close">&times;</button></div>
+<div class="modal-body" id="dealModalBody"></div></div></div>
+
+<script>
+function openModal(id){document.getElementById(id).style.display='flex'}
+function closeModal(id){document.getElementById(id).style.display='none'}
+function api(url,data){return fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}).then(function(r){return r.json()})}
+function apiPut(url,data){return fetch(url,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}).then(function(r){return r.json()})}
+
+function switchCrmTab(btn, tabId) {
+    document.querySelectorAll('.crm-tabs button').forEach(function(b){b.classList.remove('active')});
+    document.querySelectorAll('.crm-tab').forEach(function(t){t.classList.remove('active')});
+    btn.classList.add('active');
+    document.getElementById(tabId).classList.add('active');
+}
+
+function addContact(){
+    var first = document.getElementById('cc_first').value.trim();
+    if(!first){alert('First name is required');return}
+    api('/api/crm/contacts',{first_name:first, last_name:document.getElementById('cc_last').value,
+        email:document.getElementById('cc_email').value, phone:document.getElementById('cc_phone').value,
+        company:document.getElementById('cc_company').value, job_title:document.getElementById('cc_title').value,
+        source:document.getElementById('cc_source').value, lifecycle_stage:document.getElementById('cc_stage').value,
+        client_id:document.getElementById('cc_client').value||null, notes:document.getElementById('cc_notes').value
+    }).then(function(r){if(r.id){alert('Contact added!');location.reload()}else{alert(r.error||'Error')}})
+}
+
+function editContact(id){
+    apiPut('/api/crm/contacts/'+id, {lifecycle_stage: prompt('New stage (lead/mql/sql/opportunity/customer):','lead')})
+    .then(function(){location.reload()})
+}
+
+function deleteContact(id){
+    if(!confirm('Delete this contact?'))return;
+    fetch('/api/crm/contacts/'+id,{method:'DELETE'}).then(function(){location.reload()})
+}
+
+function addDeal(){
+    var title = document.getElementById('nd_title').value.trim();
+    if(!title){alert('Deal title is required');return}
+    api('/api/crm/deals',{title:title, value:parseFloat(document.getElementById('nd_value').value)||0,
+        stage:document.getElementById('nd_stage').value, expected_close_date:document.getElementById('nd_close_date').value||null,
+        assigned_to:parseInt(document.getElementById('nd_assigned').value)||null,
+        client_id:document.getElementById('nd_client').value||null, notes:document.getElementById('nd_notes').value
+    }).then(function(r){if(r.id){alert('Deal created!');location.reload()}else{alert(r.error||'Error')}})
+}
+
+function viewDeal(id){
+    fetch('/api/crm/deals').then(function(r){return r.json()}).then(function(d){
+        var deal = d.deals.find(function(x){return x.id===id});
+        if(!deal){alert('Deal not found');return}
+        document.getElementById('dealModalTitle').textContent = deal.title;
+        var stages = ['prospecting','qualification','proposal','negotiation','closed_won','closed_lost'];
+        var html = '<div style="margin-bottom:16px">'
+            +'<span class="badge badge-'+deal.stage+'">'+deal.stage.replace('_',' ')+'</span> '
+            +'<strong style="color:#34D399;font-size:20px;margin-left:12px">$'+Number(deal.value).toLocaleString()+'</strong></div>'
+            +'<div style="display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:16px">'
+            +'<div><small style="color:#64748B">Assigned To</small><p style="color:#E2E8F0">'+(deal.assigned_name||'Unassigned')+'</p></div>'
+            +'<div><small style="color:#64748B">Contact</small><p style="color:#E2E8F0">'+(deal.contact_name||'None')+'</p></div>'
+            +'<div><small style="color:#64748B">Expected Close</small><p style="color:#E2E8F0">'+(deal.expected_close_date||'Not set')+'</p></div>'
+            +'<div><small style="color:#64748B">Probability</small><p style="color:#E2E8F0">'+(deal.probability||0)+'%</p></div></div>'
+            +'<div style="margin-bottom:16px"><small style="color:#64748B">Notes</small><p style="color:#CBD5E1">'+(deal.notes||'No notes.')+'</p></div>'
+            +'<div style="margin-bottom:12px"><label style="color:#94A3B8;font-size:13px">Move to Stage:</label><br>'
+            +'<select id="dealStageSelect" style="padding:8px 12px;border:1px solid #334155;border-radius:8px;background:#0F172A;color:#E2E8F0;margin-top:4px">';
+        stages.forEach(function(s){html+='<option value="'+s+'"'+(s===deal.stage?' selected':'')+'>'+s.replace('_',' ').replace(/\\b\\w/g,function(l){return l.toUpperCase()})+'</option>'});
+        html+='</select> <button class="btn btn-sm btn-primary" onclick="moveDeal('+deal.id+')">Update</button></div>'
+            +'<button class="btn btn-sm btn-danger" onclick="deleteDeal('+deal.id+')">Delete Deal</button>';
+        document.getElementById('dealModalBody').innerHTML = html;
+        openModal('dealDetailModal');
+    })
+}
+
+function moveDeal(id){
+    var stage = document.getElementById('dealStageSelect').value;
+    var prob = {prospecting:10,qualification:25,proposal:50,negotiation:75,closed_won:100,closed_lost:0};
+    apiPut('/api/crm/deals/'+id,{stage:stage, probability:prob[stage]||10,
+        actual_close_date: (stage==='closed_won'||stage==='closed_lost')? new Date().toISOString().slice(0,10):null
+    }).then(function(){closeModal('dealDetailModal');location.reload()})
+}
+
+function deleteDeal(id){
+    if(!confirm('Delete this deal?'))return;
+    fetch('/api/crm/deals/'+id,{method:'DELETE'}).then(function(){closeModal('dealDetailModal');location.reload()})
+}
+
+function logActivity(){
+    var subject = document.getElementById('la_subject').value.trim();
+    if(!subject){alert('Subject is required');return}
+    api('/api/crm/activities',{activity_type:document.getElementById('la_type').value,
+        subject:subject, description:document.getElementById('la_desc').value,
+        scheduled_at:document.getElementById('la_scheduled').value||null,
+        outcome:document.getElementById('la_outcome').value
+    }).then(function(r){if(r.id){alert('Activity logged!');location.reload()}else{alert(r.error||'Error')}})
+}
+
+function testIntegration(provider){
+    api('/api/crm/integrations/test',{provider:provider}).then(function(r){alert(r.message||r.error)})
+}
+</script>
+</main></body></html>
