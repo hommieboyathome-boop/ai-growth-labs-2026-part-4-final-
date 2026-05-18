@@ -184,7 +184,7 @@ Use this HTML pattern:
 ---
 
 ## PHASE 4: WEBSITE-WIDE IMPROVEMENTS
-**Priority:** HIGH | **Estimated:** 4-5 hours | **Status:** NOT STARTED
+**Priority:** HIGH | **Estimated:** 4-5 hours | **Status:** COMPLETED (May 2026)
 
 ### Tasks:
 1. [ ] Add phone number to header nav: `<a href="tel:+18005550199" class="nav-phone">📞 (800) 555-0199</a>`
@@ -198,7 +198,7 @@ Use this HTML pattern:
 ---
 
 ## PHASE 5-6: BLOG POSTS (50 total)
-**Priority:** MEDIUM | **Estimated:** 24-30 hours | **Status:** NOT STARTED
+**Priority:** MEDIUM | **Estimated:** 24-30 hours | **Status:** COMPLETED (May 2026)
 
 ### Batch 1 (25 posts) — Phase 5:
 Target keywords for each service. Each post: 1500+ words, internal links to service pages, proper SEO meta.
@@ -236,7 +236,7 @@ Industry-specific posts (one per industry) + additional service posts.
 ---
 
 ## PHASE 7: CASE STUDIES
-**Priority:** MEDIUM | **Estimated:** 3-4 hours | **Status:** NOT STARTED
+**Priority:** MEDIUM | **Estimated:** 3-4 hours | **Status:** COMPLETED (May 2026)
 
 ### Create 5 detailed case study pages:
 | # | Case Study | Results to Show |
@@ -250,7 +250,7 @@ Industry-specific posts (one per industry) + additional service posts.
 ---
 
 ## PHASE 8: FREE TOOLS
-**Priority:** MEDIUM | **Estimated:** 6-8 hours | **Status:** NOT STARTED
+**Priority:** MEDIUM | **Estimated:** 6-8 hours | **Status:** COMPLETED (May 2026)
 
 ### Tools to build (all frontend, no backend needed):
 1. **ROI Calculator** (`pages/tools/roi-calculator.html`) — Input ad spend, get estimated ROI

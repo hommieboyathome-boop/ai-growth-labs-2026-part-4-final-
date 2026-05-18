@@ -109,4 +109,15 @@
   <url><loc>https://aigrowthabs.com/pages/blog/content-marketing-strategy-small-business-guide.html</loc><priority>0.6</priority></url>
   <url><loc>https://aigrowthabs.com/pages/blog/google-ads-quality-score-complete-guide.html</loc><priority>0.6</priority></url>
   <url><loc>https://aigrowthabs.com/pages/blog/social-media-roi-measurement-guide.html</loc><priority>0.6</priority></url>
+  <!-- Case Study Detail Pages -->
+  <url><loc>https://aigrowthabs.com/pages/case-studies/dental-practice-google-reviews.html</loc><priority>0.7</priority></url>
+  <url><loc>https://aigrowthabs.com/pages/case-studies/law-firm-google-maps.html</loc><priority>0.7</priority></url>
+  <url><loc>https://aigrowthabs.com/pages/case-studies/restaurant-online-orders.html</loc><priority>0.7</priority></url>
+  <url><loc>https://aigrowthabs.com/pages/case-studies/hvac-company-local-search.html</loc><priority>0.7</priority></url>
+  <url><loc>https://aigrowthabs.com/pages/case-studies/med-spa-social-media.html</loc><priority>0.7</priority></url>
+  <!-- Free Tools -->
+  <url><loc>https://aigrowthabs.com/pages/tools/roi-calculator.html</loc><priority>0.7</priority></url>
+  <url><loc>https://aigrowthabs.com/pages/tools/meta-generator.html</loc><priority>0.7</priority></url>
+  <url><loc>https://aigrowthabs.com/pages/tools/keyword-checker.html</loc><priority>0.7</priority></url>
+  <url><loc>https://aigrowthabs.com/pages/tools/review-link-generator.html</loc><priority>0.7</priority></url>
 </urlset>
